@@ -1,5 +1,5 @@
 import { save, prefs, persist, resetProfile, deleteProfile, renameProfile, exportCode, readCode, loadProfile, setDev } from './storage.js';
-import { UNLOCK, EVENTS, FESTIVALS, COLLECTIONS, evSoon, isOn, nextEvent, daysToNextCol, plusCols, STREAK_GOALS, STREAK_STEP, streakGoal, nextIndex, dailyStreak, streakTheme, streakReady, streakHot, streakWin, streakLose, streakPendToFeats, msToMidnight, col, colLeft, colWin, colOffers, colBuy, ev, evLeft, evTicketLeft, evTicketPrice, evBuyTicket, evPrize, evEnter, evWin, evLose, evAlbum, festAlbum, EVENT_PLANETS, EVENT_PER_PLANET, EVENT_LEVELS, festival, festivalLeft, festivalSoon, soonLeft, evPrePrice, evPreOwned, evPreBuy, nextFestival, festEnter, festWin, festLose, festShape, festPrice, festPaid, festBuy, festPre, FEST_PRE, FEST_ENTRY, EV_FIRST } from './events.js';
+import { UNLOCK, EVENTS, FESTIVALS, COLLECTIONS, evSoon, isOn, nextEvent, daysToNextCol, plusCols, STREAK_GOALS, STREAK_STEP, streakGoal, nextIndex, dailyStreak, streakTheme, streakReady, streakHot, streakWin, streakLose, streakPendToFeats, msToMidnight, col, colLeft, colWin, colOffers, colBuy, ev, evLeft, evTicketLeft, evTicketPrice, evBuyTicket, evPrize, evEnter, evWin, evLose, evAlbum, festAlbum, EVENT_PLANETS, EVENT_PER_PLANET, EVENT_LEVELS, festival, festivalLeft, festivalSoon, soonLeft, evPrePrice, evPreOwned, evPreBuy, nextFestival, festEnter, festWin, festLose, festShape, festPrice, festPaid, festBuy, festPre, FEST_PRE, FEST_ENTRY, EV_FIRST, giftPrice, GIFT_OFF, giftable, giftables } from './events.js';
 import { WORLD_COUNT, LEVELS_PER_WORLD, TOTAL_LEVELS, worldInfo, generateLevel, constBoss, bossOf, bossPicked, setBossPick, variantLevel, MECH_INTRO, MECH_NAMES, MECHANICS, EXTRA, extraDebut, SCROLL_FROM, tideFirst, holeFirst, doorsFirst, bandaFirst, rocksFirst, zeroFirst, orbitFirst, pongFirst, BOSS_ORDER, secretId, isSecret, eventLevel, festivalLevel } from './levels.js';
 import { Game, faceHTML, backHTML, TIPS, TABLE_TEXT, MECH_KINDS, ART, slMark, FOE_ICON, FOE_TITLE, FOE_NAME, FOE_BTN, FOE_TEXT } from './game.js';
 import { arenaBase, arenaMake, arenaPick } from './levels.js';
@@ -9,7 +9,7 @@ import { pauseOffscreen, openModal, toast, updateCoins, money, esc, reduced, wai
 import { icon, iconURL, iconInner, star, coin, miniPlanet, avatarHTML, AVATAR_COLORS, kidOf, KID_SKINS, KID_HAIRS, KID_STYLES, cardBackURL, setDeck, lockIcon, curtainIcon, capChute, capBody, capLid, vineSVG } from './art.js';
 import { GROUPS, SECTIONS, ITEMS, shopItems, groupOf, owns, equipped, equip, buy, item, lockedUntil, titleHTML, titleIcon, sell, sellable, sellPrice } from './shop.js';
 import { BIOMES, biomeKey, EVENT_BIOMES, tableHTML } from './biomes.js';
-import { redeem } from './codes.js';
+import { redeem, buyEventGift, myGifts } from './codes.js';
 import { meteor, metWin, metCoins, helpOff, MET_FROM, STAR_FROM, SHOWERS, NEW_RAINS } from './meteor.js';
 import { rainCSS } from './rains.js';
 import { buildCSS } from './build-prizes.js';
@@ -2903,7 +2903,7 @@ const evNowBtn = () => {
   // y se mueve con su punto cuando sí lo hay.
   // Sin pagar todavía el primer boleto también llama (hay algo que hacer adentro).
   const ready = !!(e.state.run || e.state.tk || !e.state.paid);
-  return `<button class="iconbtn tb press ev-btn ${fresh('mes')} ${ready ? 'ready' : 'waiting'}" data-a="evento" aria-label="${e.name}" title="${e.name}">${icon(e.ico)}<small class="tl">${shortLeft(evLeft())}</small>${ready ? '<span class="dot"></span>' : ''}</button>`;
+  return `<button class="iconbtn tb press ev-btn ${isOn('mes') ? fresh('mes') : ''} ${ready ? 'ready' : 'waiting'}" data-a="evento" aria-label="${e.name}" title="${e.name}">${icon(e.ico)}<small class="tl">${shortLeft(evLeft())}</small>${ready ? '<span class="dot"></span>' : ''}</button>`;
 };
 // Evento del mes: si ya empezó, a su pantalla; si empieza mañana, de qué va y la cuenta regresiva.
 function openEvent() {
@@ -2923,7 +2923,7 @@ function openEventNext() {
     cls: 'entry-modal',
     body: `${passHTML(n, { ico: n.ico, state: pre ? 'owned' : 'soon', label: 'Empieza en', sub: `<span class="ep-clock" data-pclock>${clock(evLeft())}</span>`, off: pre ? '' : `−${Math.round(FEST_PRE * 100)}%` })}
       <p class="lead">Todo el mes: <b>${EVENT_PLANETS} planetas</b>, ${EVENT_LEVELS} niveles y premios <b>exclusivos</b>. ${pre ? 'Ya tienes tu entrada: ese día entras directo.' : 'Compra tu entrada desde hoy y paga menos.'}</p>`,
-    buttons: pre ? [] : [{
+    buttons: [...(pre ? [] : [{
       label: short ? `Te faltan ${coin()} ${money(p - save.coins)}` : `Comprar · ${coin()} <s>${money(full)}</s> ${money(p)}`,
       cls: 'green wide',
       disabled: short,
@@ -2938,7 +2938,7 @@ function openEventNext() {
         toast(`${icon('check')} ¡Entrada lista para ${n.name}!`);
         current?.();
       },
-    }],
+    }]), giftPreBtn('mes', () => m, openEventNext)],
   });
   passClock(m, () => (evSoon() ? evLeft() : 0), () => current?.());
 }
@@ -2954,7 +2954,7 @@ const festNowBtn = () => {
   if (!f || f.done) return '';
   return f.soon
     ? festSoonHTML(f, 'fiesta')
-    : `<button class="iconbtn tb press fi-btn ready ${fresh('fiesta')}" data-a="fiesta" aria-label="${f.name}" title="${f.name}">${icon(f.ico)}<small class="tl">${shortLeft(festivalLeft())}</small><em class="fi-hoy outl">¡Hoy!</em><span class="dot"></span></button>`;
+    : `<button class="iconbtn tb press fi-btn ready ${isOn('fiesta') ? fresh('fiesta') : ''}" data-a="fiesta" aria-label="${f.name}" title="${f.name}">${icon(f.ico)}<small class="tl">${shortLeft(festivalLeft())}</small><em class="fi-hoy outl">¡Hoy!</em><span class="dot"></span></button>`;
 };
 // Antes de que empiece: de qué va y la cuenta regresiva (nunca se dice que los niveles piden ayudas). El día de la fiesta, el botón lleva a ella.
 function openFestival(f = festival(), a = 'fiesta') {
@@ -2972,7 +2972,7 @@ function openFestival(f = festival(), a = 'fiesta') {
     cls: 'entry-modal',
     body: `${passHTML(f, { ico: f.ico, state: pre ? 'owned' : 'soon', label: 'Empieza en', sub: `<span class="ep-clock" data-pclock>${clock(soonLeft(f))}</span>`, off: pre ? '' : `−${Math.round(FEST_PRE * 100)}%` })}
       <p class="lead">${pre ? 'Ya tienes tu entrada. Ese día entras directo.' : 'Compra tu entrada desde hoy y paga menos.'}</p>`,
-    buttons: pre ? [] : [buyTicketBtn(f, () => m, 'fiesta', () => (toast(`${icon('check')} ¡Entrada lista para ${f.name}!`), current?.()), 'Comprar')],
+    buttons: [...(pre ? [] : [buyTicketBtn(f, () => m, 'fiesta', () => (toast(`${icon('check')} ¡Entrada lista para ${f.name}!`), current?.()), 'Comprar')]), giftPreBtn('fiesta', () => m, () => openFestival(f, a))],
   });
   passClock(m, () => (festival()?.soon || festivalSoon() ? soonLeft(f) : 0), () => current?.());
 }
@@ -3033,7 +3033,7 @@ function showEvent({ anim, after = null, start = null, kind = null } = {}) {
     <div class="space space-${e.ex[0].space}"></div><div class="g3d"></div><div class="glabels g-only"></div>
     <div class="g-only">
       <button class="hbtn tb press out-btn" data-a="back" aria-label="Volver al mapa" title="Mapa">${icon('prev')}</button>
-      <div class="wtitle info">${icon(e.ico, 0, 0, 'em')}<div><b>${e.name}</b><small class="ev-sub"><em>Quedan <span data-evleft>${evDays()}</span></em>${e.zone ? ` · ${e.zone}` : ''}</small></div><button class="ev-help tb press" data-a="ev-help" aria-label="Cómo funciona el evento" title="Cómo funciona">?</button></div>
+      <div class="wtitle info">${icon(e.ico, 0, 0, 'em')}<div><b>${e.name}</b><small class="ev-sub"><em>Quedan <span data-evleft>${evDays()}</span></em>${e.zone ? ` · ${e.zone}` : ''}</small></div><button class="ev-help ev-gift tb press" data-a="ev-gift" aria-label="Regalar a un amigo" title="Regalar a un amigo">${icon('gift')}</button><button class="ev-help tb press" data-a="ev-help" aria-label="Cómo funciona el evento" title="Cómo funciona">?</button></div>
     </div>
     <div class="p-only phud"></div>
     <div class="res">${EVS.tk ? evTicketPill(e) : ''}<div class="pill info" aria-label="Monedas">${coin()}<span data-coins>${money(shownCoins() - (after?.coins || 0))}</span></div>
@@ -3070,6 +3070,7 @@ function showEvent({ anim, after = null, start = null, kind = null } = {}) {
     if (a === 'ev-wait') return openEvWait();
     if (a === 'ev-buy') return openEntry(kindOf(e), true);
     if (a === 'ev-help') return openEvIntro(EVS.get() || e);
+    if (a === 'ev-gift') return openEvGift(kindOf(e));
     if (a === 'me') return openProfile();
     if (a === 'dev') return sideAction(a);
   });
@@ -3557,6 +3558,94 @@ function openEntry(kind, inside = false) {
     buttons: [buyTicketBtn(e, () => m, kind, () => (inside ? current?.() : warp(() => showEvent({ kind }))), 'Entrar')],
   });
 }
+// ---------- Regalar el evento (5 dic 2026, pedido del usuario) ----------
+// Compras la entrada para un amigo, más barata (GIFT_OFF); te da un código que vence en 3 días (o antes, si el evento
+// termina). Tu amigo lo canjea en Ajustes > Códigos y lo juega aunque vaya en un nivel bajo. Abajo, los códigos que
+// ya regalaste y todavía sirven (tocar uno lo comparte otra vez).
+const giftLeftText = (n) => (n === 0 ? 'vence hoy' : n === 1 ? 'vence mañana' : `vence en ${n} días`);
+const giftShareText = (g) => `¡Te regalo ${g.name} en Solitaire! Canjéalo en Ajustes > Códigos: ${g.code} (${giftLeftText(g.left ?? 3)}).`;
+async function shareGift(g) {
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ text: giftShareText(g) });
+    else await navigator.clipboard.writeText(giftShareText(g)), toast(`${icon('check')} Código copiado`);
+  } catch (e) {
+    if (e?.name !== 'AbortError') toast('No se pudo copiar');
+  }
+}
+// En la ventana de Códigos: los eventos que hoy se pueden regalar (el del mes y la festividad de hoy).
+const giftEvHTML = () => {
+  const l = giftables();
+  return l.length ? `<div class="gift-made gift-evs"><small>Regala un evento</small>${l.map(({ kind, soon, e }) => `<button class="gm-row press" data-gk="${kind}" data-gs="${soon ? 1 : ''}">${icon(e.ico)}<b>${esc(e.name)}</b>${soon ? '<i class="gm-pre">Preventa</i>' : ''}<em>${coin()} ${money(giftPrice(kind, soon))}</em></button>`).join('')}</div>` : '';
+};
+const giftListHTML = () => {
+  const l = myGifts();
+  return l.length ? `<div class="gift-made"><small>Tus regalos</small>${l.map((g, i) => `<button class="gm-row press" data-gi="${i}">${icon(g.ico)}<b>${g.code}</b><em>${giftLeftText(g.left)}</em></button>`).join('')}</div>` : '';
+};
+// Botón de las ventanas de preventa: regalar el que viene a precio de preventa (al cerrar, vuelve a la preventa).
+const giftPreBtn = (kind, modal, back) => ({
+  label: `${icon('gift')} Regalar · ${coin()} ${money(giftPrice(kind, true))}`,
+  title: 'Regalar a un amigo',
+  cls: 'ghost wide gift-pre',
+  keep: true,
+  onClick: () => (modal().el.remove(), openEvGift(kind, back, true)),
+});
+// soon: el de la preventa (todavía no empieza): además del descuento de regalo, el de la preventa.
+function openEvGift(kind, then = null, soon = false) {
+  const e = giftable(kind, soon);
+  if (!e) return;
+  const p = giftPrice(kind, soon), full = kind === 'mes' ? EV_FIRST : FEST_ENTRY, short = save.coins < p;
+  const shape = kind === 'mes' ? { P: EVENT_PLANETS, L: EVENT_LEVELS } : festShape(e);
+  const when = soon ? (e.inDays > 1 ? `en ${e.inDays} días` : 'mañana') : '';
+  const m = openModal({
+    title: 'Regala este evento',
+    color: e.color,
+    cls: 'entry-modal gift-ev',
+    onClose: then,
+    body: `${passHTML(e, { ico: 'gift', label: soon ? 'Regalo de preventa' : 'Regalo para un amigo', sub: `${shape.P} planetas · ${shape.L} niveles`, off: `−${Math.round((1 - p / full) * 100)}%` })}
+      <p class="lead">${soon
+        ? `Empieza <b>${when}</b>: regálalo desde hoy a <b>precio de preventa</b>. Tu amigo canjea el código y ese día entra directo, <b>aunque vaya en un nivel bajo</b>. El código <b>vence en 3 días</b>.`
+        : 'Compra la entrada para un amigo y mándale el código. Lo juega <b>aunque vaya en un nivel bajo</b>, mientras dure el evento. El código <b>vence en 3 días</b>.'}</p>
+      ${giftListHTML()}`,
+    buttons: [{
+      label: short ? `Te faltan ${coin()} ${money(p - save.coins)}` : `Regalar · ${coin()} <s>${money(full)}</s> ${money(p)}`,
+      cls: 'green wide',
+      disabled: short,
+      keep: true,
+      onClick: async (btn) => {
+        const g = buyEventGift(kind, soon);
+        if (!g) return;
+        btn.disabled = true;
+        const r = btn.getBoundingClientRect();
+        await spendFromWallet('coins', { x: r.left + r.width / 2, y: r.top + r.height / 2 }, g.price);
+        updateCoins();
+        m.el.remove();
+        openGiftReady({ ...g, left: myGifts()[0]?.left, ico: e.ico, color: e.color }, then);
+      },
+    }],
+  });
+  m.el.querySelectorAll('[data-gi]').forEach((b) => b.addEventListener('click', () => shareGift(myGifts()[+b.dataset.gi])));
+}
+// El código recién comprado: sale como un boleto que cae y brilla, con su botón para mandarlo.
+function openGiftReady(g, then) {
+  confetti(40);
+  const m = openModal({
+    title: '¡Tu regalo está listo!',
+    color: g.color,
+    cls: 'gift-ready',
+    onClose: then,
+    body: `<div class="evi-hero"><div class="rays"></div><span class="evi-ico">${icon(g.ico, 0, 0, 'big')}</span></div>
+      <p class="lead">Mándale este código a tu amigo para que juegue <b>${esc(g.name)}</b>.</p>
+      <button class="gift-code press" data-a="copy">${g.code}</button>
+      <p class="gift-when">${icon('reloj')} ${giftLeftText(g.left ?? 3)[0].toUpperCase() + giftLeftText(g.left ?? 3).slice(1)}</p>`,
+    buttons: [{ label: 'Mandar código', cls: 'green wide', keep: true, onClick: () => shareGift(g) }],
+  });
+  m.el.querySelector('[data-a="copy"]').addEventListener('click', () => shareGift(g));
+  if (reduced()) return;
+  const c = m.el.querySelector('.gift-code');
+  c.animate([{ opacity: 0, translate: '0 -40px', rotate: '-8deg', scale: 0.6 }, { opacity: 1, translate: '0 6px', rotate: '3deg', scale: 1.08, offset: 0.65 }, { opacity: 1, translate: '0 0', rotate: '0deg', scale: 1 }], { duration: 560, delay: 200, easing: 'ease-out', fill: 'backwards' })
+    .finished.then(() => { if (!c.isConnected) return; const r = c.getBoundingClientRect(); sparkle({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, 18); buzz(15); });
+}
+
 // Perdiste el boleto del mes: el siguiente llega solo (reloj) o se compra ya.
 function openEvWait() {
   const e = ev();
@@ -5920,7 +6009,7 @@ function openGiftCode(then, text = '') {
     onClose: then,
     body: `<div class="gift-top">${icon('capsula', 0, 0, 'big')}</div>
       <p class="lead">¿Te regalaron un código? Escríbelo aquí y descubre tu regalo.</p>
-      <input class="text-in gift-in" value="${esc(text)}" maxlength="14" placeholder="XXXX-XXXX-XXXX" spellcheck="false" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go">`,
+      <input class="text-in gift-in" value="${esc(text)}" maxlength="14" placeholder="XXXX-XXXX-XXXX" spellcheck="false" autocapitalize="characters" autocomplete="off" autocorrect="off" enterkeyhint="go">${giftEvHTML()}`,
     buttons: [{ label: 'Canjear', cls: 'green wide', keep: true, disabled: true, onClick: () => tryGift(m, then) }],
   });
   const box = m.el.querySelector('.gift-in'), go = m.el.querySelector('.mbtns .btn');
@@ -5930,6 +6019,8 @@ function openGiftCode(then, text = '') {
     box.value = raw.match(/.{1,4}/g)?.join('-') || '';
     go.disabled = raw.length < 12;
   };
+  // Regalar un evento (también si ya lo terminaste y su botón ya no sale en el mapa).
+  m.el.querySelectorAll('[data-gk]').forEach((b) => b.addEventListener('click', () => (m.el.remove(), openEvGift(b.dataset.gk, () => openGiftCode(then), !!b.dataset.gs))));
   box.addEventListener('input', tidy);
   box.addEventListener('keydown', (e) => e.key === 'Enter' && !go.disabled && go.click());
   tidy();
@@ -5939,14 +6030,28 @@ function tryGift(m, then) {
   const res = redeem(box.value);
   if (res.err) {
     const it = res.reward?.item && item(res.reward.item.sec, res.reward.item.k);
-    toast(res.err === 'usado' ? 'Ese código ya se usó' : it ? `Ya tienes ${it.name}: regálale el código a alguien más` : 'Ese código no sirve');
+    const evn = res.reward?.event?.name;
+    toast(res.err === 'usado' ? 'Ese código ya se usó' : it ? `Ya tienes ${it.name}: regálale el código a alguien más`
+      : res.err === 'vencido' ? 'Ese código ya venció' : res.err === 'propio' ? 'Ese regalo es para un amigo: mándale el código'
+      : res.err === 'fuera' ? `${evn} ya no está abierto` : res.err === 'tienes' ? `Ya tienes la entrada a ${evn}: regálale el código a alguien más` : 'Ese código no sirve');
     buzz(30);
     if (!reduced()) box.animate([{ translate: '0 0' }, { translate: '-8px 0' }, { translate: '7px 0' }, { translate: '-4px 0' }, { translate: '0 0' }], { duration: 340, easing: 'ease-out' });
     box.focus();
     return;
   }
   m.el.remove();
+  if (res.reward.event) return openEventGiftPrize(res.reward.event);
   openGiftPrize(res.reward);
+}
+// Te regalaron un evento: la cápsula se abre con su icono y al continuar vas directo a jugarlo.
+function openEventGiftPrize(x) {
+  return capsuleWin({ title: '¡Te regalaron un evento!', color: x.color, kind: 'sphere', hero: icon(x.ico, 0, 0, 'big'), name: x.name,
+    lead: 'Ya tienes tu entrada. Juégalo antes de que termine.',
+    bubbles: [`${icon('ticket')}<b>×1</b>`],
+    onContinue: () => {
+      document.getElementById('modal-root').replaceChildren();
+      warp(() => showEvent({ kind: x.kind }));
+    } });
 }
 // La caja tiembla, se abre y el regalo sale en burbujas, como los premios al ganar: icono y número (monedas, ayudas)
 // o un circulito con lo que es (giftBubble). Lo de la tienda se ve luego en la tienda o el perfil.

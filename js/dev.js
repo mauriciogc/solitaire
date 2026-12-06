@@ -1249,7 +1249,7 @@ function openCodeList() {
 }
 // Uno a la medida: qué da (monedas, ayudas o el Tesoro escondido) y cuánto o cuál.
 function openOneCode() {
-  const opts = KINDS.map((k) => [k.k, k.name]);
+  const opts = KINDS.filter((k) => k.k !== 'event').map((k) => [k.k, k.name]);
   const m = openModal({
     title: 'Un código suelto',
     cls: 'devmenu',

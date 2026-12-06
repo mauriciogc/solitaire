@@ -71,7 +71,7 @@ function streakPay(i) {
 const STREAK_THEME = { key: 'cohete', name: 'Racha cohete', ico: 'rocket', color: 'pink' };
 
 // Día local (cambia a medianoche). save.devDay solo lo mueve el modo dev ("otro día").
-const today = () => {
+export const today = () => {
   const d = new Date();
   return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5) + (save.devDay || 0);
 };
@@ -368,13 +368,13 @@ const eventOf = (d) => {
 // Días del mes con tirada del evento (lo mismo que SLOT_MONTH_DAYS de slot.js, que importa de aquí).
 export const EV_LATE_DAYS = 5;
 export function ev() {
-  if (!isOn('mes')) return null;
   const e = eventOf(now());
-  if (!e) return null;
+  if (!e || (!isOn('mes') && save.evGift !== e.id)) return null;
   if (save.ev?.id !== e.id) {
     evRecord();
     // Preventa (9 nov 2026): si compró la entrada en los días de antes, ya empieza pagado y con su boleto.
-    const pre = save.evPre === e.id;
+    // Regalado (5 dic 2026): igual que la preventa, ya entra pagado.
+    const pre = save.evPre === e.id || save.evGift === e.id;
     // Entró tarde (16 nov 2026, el usuario): si es su primer evento del mes (lo acaba de abrir al subir de nivel) y ya
     // pasaron los días de la tragamonedas, esta edición también le da su tirada (late; ver editions en slot.js).
     const late = !save.ev && now().getDate() > EV_LATE_DAYS;
@@ -397,15 +397,14 @@ export function ev() {
 // inDays: días que faltan. null si no.
 export const EV_SOON = 3;
 export function evSoon() {
-  if (!isOn('mes')) return null;
   const d = now(), t = new Date(d.getFullYear(), d.getMonth() + 1, 1), ms = t - d;
   if (ms > EV_SOON * DAY) return null;
   const e = eventOf(t);
-  return e ? { ...e, soon: true, inDays: Math.ceil(ms / DAY) } : null;
+  return e && (isOn('mes') || save.evGift === e.id) ? { ...e, soon: true, inDays: Math.ceil(ms / DAY) } : null;
 }
 // Preventa del mes que viene: la entrada (su primer boleto) con FI_PRE menos. pre = false: el precio de siempre.
 export const evPrePrice = (e, pre = true) => tkPrice(e, EV_FIRST * (pre ? 1 - FEST_PRE : 1));
-export const evPreOwned = (e) => !!e && save.evPre === e.id;
+export const evPreOwned = (e) => !!e && (save.evPre === e.id || save.evGift === e.id);
 export function evPreBuy() {
   const n = evSoon();
   if (!n || evPreOwned(n)) return false;
@@ -808,7 +807,7 @@ const dayOf = (d) => Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / DA
 // all: también las de leyendas aunque aún no se abran (para el modo dev).
 export function festivalDays(y, all = false) {
   const out = [];
-  for (const f of FESTIVALS.filter((x) => x.ready && (all || ((!x.local || isOn('fiesta2')) && (!x.grp || isOn(`fiesta${x.grp}`))))).map((x) => ({ f: x, day: dayOf(x.date(y)) })).sort((a, b) => a.day - b.day)) {
+  for (const f of FESTIVALS.filter((x) => x.ready && (all || fiGiftKey() === x.key || ((!x.local || isOn('fiesta2')) && (!x.grp || isOn(`fiesta${x.grp}`))))).map((x) => ({ f: x, day: dayOf(x.date(y)) })).sort((a, b) => a.day - b.day)) {
     // 10 nov 2026: con las de varios días se mira que no se encimen (antes solo el día de inicio). La que empieza
     // después se recorre hasta que quede libre (p. ej. el Carnaval de 2031 cae del 22 al 25 de feb: la Bandera pasa al 26).
     const len = (x) => x.f.days || 1;
@@ -831,15 +830,16 @@ function festivalNow() {
 }
 // La festividad activa (o la que viene, con soon). Su avance vive en save.fi y se empieza de cero en cada edición.
 export function festival() {
-  if (!isOn('fiesta')) return null;
+  if (!isOn('fiesta') && !fiGiftKey()) return null;
   const x = festivalNow();
-  if (!x) return null;
+  // Sin las festividades abiertas, solo cuenta la regalada.
+  if (!x || (!isOn('fiesta') && x.f.key !== fiGiftKey())) return null;
   const id = `${x.f.key}-${x.day}`, base = { ...x.f, id, day: x.day, year: new Date(x.day * DAY).getUTCFullYear(), soon: x.soon, inDays: x.inDays };
   if (x.soon) return base;
   if (save.fi?.id !== id) {
     festRecord(); // la de antes, si se ganó completa, se queda en el álbum
     // Si la compró antes (preventa), ya entra pagada.
-    save.fi = { id, k: 0, world: save.open || 0, paid: save.festPre === id, run: null, tries: {} };
+    save.fi = { id, k: 0, world: save.open || 0, paid: save.festPre === id || save.fiGift?.id === id, run: null, tries: {} };
     persist();
   }
   return { ...base, state: save.fi, done: save.fi.k >= festShape(x.f).L };
@@ -850,12 +850,13 @@ export const festivalLeft = () => { const x = festivalNow(); return msToMidnight
 // en su propio botón (gris, con candado y su preventa). null si no hay o si hoy no hay fiesta (entonces la que viene
 // ya es fiesta()).
 export function festivalSoon() {
-  if (!isOn('fiesta')) return null;
+  if (!isOn('fiesta') && !fiGiftKey()) return null;
   const x = festivalNow();
   if (!x || x.soon) return null;
   const day = today(), y = new Date((day + FESTIVAL_SOON) * DAY).getUTCFullYear();
   const next = [...festivalDays(y - 1), ...festivalDays(y)].filter((o) => o.day > x.day + (x.f.days || 1) - 1 && o.day <= day + FESTIVAL_SOON).sort((a, b) => a.day - b.day)[0];
-  if (!next) return null;
+  // Sin las festividades abiertas, solo la regalada.
+  if (!next || (!isOn('fiesta') && next.f.key !== fiGiftKey())) return null;
   return { ...next.f, id: `${next.f.key}-${next.day}`, day: next.day, year: new Date(next.day * DAY).getUTCFullYear(), soon: true, inDays: next.day - day };
 }
 // Lo que falta para que empiece una festividad que todavía no llega.
@@ -889,7 +890,7 @@ export function festPrize(f, k, stars = 3) {
 // Entrada a la festividad: se paga una vez (FI_ENTRY) y luego se juega todo el día.
 // Antes de que empiece (soon) cuesta FI_PRE menos; comprada así queda en save.fiPre.
 export const festPrice = (f) => tkPrice(f, f.soon ? FEST_ENTRY * (1 - FEST_PRE) : FEST_ENTRY);
-export const festPre = (f) => f?.soon && save.festPre === f.id;
+export const festPre = (f) => f?.soon && (save.festPre === f.id || save.fiGift?.id === f.id);
 export function festPaid(f) {
   // Festividades empezadas antes de la entrada pagada: ya entraron gratis.
   if (f.state.paid == null) f.state.paid = true;
@@ -965,3 +966,62 @@ export function festLose() {
   persist();
 }
 export { FESTIVAL_PLANETS, FESTIVAL_PER_PLANET, FESTIVAL_LEVELS };
+
+// ---------- Eventos de regalo (5 dic 2026, pedido del usuario) ----------
+// Compras la entrada del evento del mes o de la festividad de hoy para un amigo: te da un código (codes.js) que vence
+// en GIFT_DAYS días. Tu amigo lo canjea en Ajustes > Códigos y lo juega aunque vaya en un nivel donde todavía no se
+// abren los eventos, pero solo mientras dure (si el evento ya terminó, el código no sirve). Cuesta GIFT_OFF menos que la
+// entrada. save.evGift: id del mes regalado · save.fiGift: { key, until, id } de la festividad regalada.
+// Preventa (5 dic 2026, pedido del usuario: «para que se animen»): el que viene (los días en que su botón sale con
+// candado) también se regala, y además del GIFT_OFF lleva el descuento de la preventa (FEST_PRE): 600 el mes, 480 la
+// fiesta. Tu amigo lo canjea desde ya y ese día entra directo.
+export const GIFT_DAYS = 3, GIFT_OFF = 0.25;
+export const giftPrice = (kind, soon = false) => round5((kind === 'mes' ? EV_FIRST : FEST_ENTRY) * (1 - GIFT_OFF) * (soon ? 1 - FEST_PRE : 1));
+// La festividad regalada mientras dura (su clave) o null.
+function fiGiftKey() {
+  const g = save.fiGift;
+  return g && today() <= g.until ? g.key : null;
+}
+// Lo que se regala ahora de ese tipo: el de ahora o (soon) el de la preventa. null si no hay.
+export function giftable(kind, soon = false) {
+  if (kind === 'mes') return soon ? evSoon() : ev();
+  const f = festival();
+  return soon ? (f?.soon ? f : festivalSoon()) : f && !f.soon ? f : null;
+}
+// Todos los que hoy se pueden regalar: [{ kind, soon, e }] (el mes, la fiesta y sus preventas).
+export const giftables = () => [['mes', false], ['mes', true], ['fiesta', false], ['fiesta', true]]
+  .map(([kind, soon]) => ({ kind, soon, e: giftable(kind, soon) })).filter((x) => x.e);
+// Último día en que sirve un código hecho hoy (no pasa del último día del evento; en preventa, GIFT_DAYS).
+export function giftUntil(kind, e = giftable(kind)) {
+  if (e.soon) return today() + GIFT_DAYS;
+  const end = kind === 'mes' ? today() + Math.ceil(evLeft() / DAY) - 1 : e.day + (e.days || 1) - 1;
+  return Math.min(today() + GIFT_DAYS, end);
+}
+// Canjear un evento regalado. idx: el mes (0-11) o la festividad (su lugar en FESTIVALS).
+// { ok, e } o { err: 'fuera' (no es el de ahora ni el de la preventa) | 'tienes' (ya lo tiene pagado; no se gasta) }.
+export function giftTake(kind, idx) {
+  if (kind === 'mes') {
+    const d = now(), cur = eventOf(d), nx = eventOf(new Date(d.getFullYear(), d.getMonth() + 1, 1));
+    // El de ahora, o el que viene si ya está en preventa.
+    const soon = !(cur?.month === idx) && nx?.month === idx && evLeft() <= EV_SOON * DAY;
+    const e = cur?.month === idx ? cur : soon ? nx : null;
+    if (!e) return { err: 'fuera' };
+    if (soon ? save.evPre === e.id || save.evGift === e.id : (isOn('mes') ? ev() : null)?.state.paid) return { err: 'tienes', e };
+    save.evGift = e.id;
+    // Ya lo tenía abierto sin pagar: se paga y trae su boleto.
+    if (!soon && save.ev?.id === e.id) Object.assign(save.ev, { paid: true, tk: save.ev.run ? save.ev.tk : 1, at: 0 });
+    persist();
+    return { ok: true, e, soon };
+  }
+  const f0 = FESTIVALS[idx];
+  if (!f0?.ready) return { err: 'fuera' };
+  const old = save.fiGift;
+  save.fiGift = { key: f0.key, until: today() + 400 };
+  const f = [festival(), festivalSoon()].find((x) => x?.key === f0.key);
+  if (!f) return (save.fiGift = old), { err: 'fuera' };
+  if (f.soon ? save.festPre === f.id || old?.id === f.id : f.state.paid) return (save.fiGift = old), { err: 'tienes', e: f };
+  save.fiGift = { key: f.key, until: f.day + (f.days || 1) - 1, id: f.id };
+  if (!f.soon) f.state.paid = true;
+  persist();
+  return { ok: true, e: f, soon: f.soon };
+}

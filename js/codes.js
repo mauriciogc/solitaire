@@ -6,6 +6,7 @@
 // Se hacen en el menú dev (lote o uno suelto).
 import { save, prefs, persist } from './storage.js';
 import { ITEMS, SECTIONS, owns, item } from './shop.js';
+import { EVENTS, FESTIVALS, today, giftable, giftUntil, giftPrice, giftTake } from './events.js';
 
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 letras, sin I, O, 0 ni 1 (se confunden)
 const SALT = 'mundos·2026·regalo';
@@ -16,7 +17,15 @@ export const KINDS = [
   { k: 'undo', name: 'Deshacer', one: 'deshacer' },
   { k: 'tickets', name: 'Boletos', one: 'boleto' },
   { k: 'item', name: 'Tesoro escondido' },
+  // Evento de regalo (5 dic 2026): la entrada del evento del mes o de una festividad, para un amigo (ver events.js).
+  { k: 'event', name: 'Evento' },
 ];
+// El valor de un evento (16 bits): tipo (1: 0 = mes, 1 = festividad) · cuál (6: el mes o su lugar en FESTIVALS) ·
+// último día en que sirve (9: el día local mod 512; como vence a los pocos días, alcanza para saber si ya pasó).
+const EV_KIND = KINDS.findIndex((x) => x.k === 'event');
+const evValue = (fi, idx, until) => (fi << 15) | (idx << 9) | (until & 511);
+// Días que le quedan a un código (0 = hoy es el último) o -1 si ya venció.
+const daysLeft = (u) => { const d = (u - (today() & 511) + 512) % 512; return d <= 31 ? d : -1; };
 
 // Hash de 53 bits (cyrb53): para la firma y para tapar lo que da el código.
 function cyrb(str, seed = 0) {
@@ -67,6 +76,10 @@ export function readGift(text) {
   if (sign(nonce, pay) !== sig) return null;
   const kind = KINDS[pay >> 16], value = pay & 0xffff;
   if (!kind) return null;
+  if (kind.k === 'event') {
+    const fi = value >> 15, idx = (value >> 9) & 63, e = fi ? FESTIVALS[idx] : EVENTS[idx];
+    return e ? { key: s, reward: { event: { kind: fi ? 'fiesta' : 'mes', idx, until: value & 511, name: e.name, ico: e.ico, color: e.color } } } : null;
+  }
   if (kind.k !== 'item') return value ? { key: s, reward: { [kind.k]: kind.k === 'coins' ? value * 10 : value } } : null;
   const it = BY_ID.get(value);
   return it ? { key: s, reward: { item: it } } : null;
@@ -82,6 +95,17 @@ export function redeem(text) {
   if (!g) return { err: 'malo' };
   if (used(g.key)) return { err: 'usado' };
   const { reward: r } = g;
+  if (r.event) {
+    // Uno que compraste tú no se canjea aquí (sería la entrada con descuento).
+    if (prefs.giftsMade?.[g.key]) return { err: 'propio' };
+    if (daysLeft(r.event.until) < 0) return { err: 'vencido' };
+    const t = giftTake(r.event.kind, r.event.idx);
+    if (t.err) return { err: t.err, reward: r };
+    (save.codes ||= {})[g.key] = Date.now();
+    if (!prefs.dev) (prefs.codes ||= {})[g.key] = 1;
+    persist();
+    return { ok: true, reward: r };
+  }
   if (r.item && owns(r.item.sec, r.item.k)) return { err: 'tienes', reward: r };
   if (r.item) save.owned[`${r.item.sec}:${r.item.k}`] = 1;
   else for (const k of ['coins', 'wild', 'undo', 'tickets']) save[k] += r[k] || 0;
@@ -90,6 +114,32 @@ export function redeem(text) {
   persist();
   return { ok: true, reward: r };
 }
+
+// ---------- Regalar un evento ----------
+// Paga la entrada con descuento y da el código: { code, name, until } o null (no hay evento o no alcanzan las monedas).
+// Los que haces se guardan (save.giftsMade, para volver a verlos mientras sirven; prefs.giftsMade, para no canjearlos aquí).
+// soon: el de la preventa (más barato).
+export function buyEventGift(kind, soon = false) {
+  const e = giftable(kind, soon), p = giftPrice(kind, soon);
+  if (!e || save.coins < p) return null;
+  const idx = kind === 'mes' ? e.month : FESTIVALS.findIndex((f) => f.key === e.key);
+  const until = giftUntil(kind, e);
+  let nonce, code, g;
+  do {
+    nonce = rand20();
+    code = pack(EV_KIND, evValue(kind === 'mes' ? 0 : 1, idx, until), nonce);
+    g = readGift(code);
+  } while (save.codes?.[g.key] || prefs.giftsMade?.[g.key]);
+  save.coins -= p;
+  (prefs.giftsMade ||= {})[g.key] = 1;
+  (save.giftsMade ||= []).unshift({ code, name: e.name, ico: e.ico, until, kind, ...(soon && { soon: 1 }) });
+  // Solo los que todavía sirven.
+  save.giftsMade = save.giftsMade.filter((x) => daysLeft(x.until) >= 0).slice(0, 20);
+  persist();
+  return { code, name: e.name, until, price: p };
+}
+// Tus códigos de regalo que todavía sirven (con los días que les quedan).
+export const myGifts = () => (save.giftsMade || []).map((x) => ({ ...x, left: daysLeft(x.until) })).filter((x) => x.left >= 0);
 
 // ---------- Hacer códigos (menú dev) ----------
 // Los lotes de antes traían cosas de la tienda: esos códigos ya no sirven y se quitan de la lista.
@@ -112,6 +162,7 @@ export function makeCode(r, avoid = new Set()) {
 export const TREASURE = SECTIONS.flatMap(({ k: sec }) => ITEMS[sec].filter((it) => it.code).map((it) => ({ sec, k: it.k })));
 // Cómo se dice lo que da un código.
 export function rewardName(r) {
+  if (r.event) return `Entrada a ${r.event.name}`;
   if (r.item) return `${item(r.item.sec, r.item.k).name} · ${SECTIONS.find((s) => s.k === r.item.sec).name.toLowerCase()}`;
   const kind = KINDS.find((x) => r[x.k]), n = r[kind.k];
   return n === 1 ? `1 ${kind.one}` : `${n.toLocaleString('es-MX')} ${kind.name.toLowerCase()}`;

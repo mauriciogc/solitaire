@@ -5774,12 +5774,13 @@ export class Game {
     if (!sheet) return;
     const inf = this.opts.dev?.infinite;
     sheet.querySelectorAll('.hs-item').forEach((it) => {
-      const k = it.dataset.k, n = this.helpHave(k), p = this.priceOf(k), off = -this.helpRate(k);
+      // Ver 4 y 5 s no se venden (no tienen precio): pedirles precio tronaba el panel y ya no dejaba escoger (5 dic 2026).
+      const k = it.dataset.k, n = this.helpHave(k), sells = k === 'wild' || buyable(k), p = sells ? this.priceOf(k) : 0, off = -this.helpRate(k);
       it.classList.toggle('none', !n && !inf);
       it.querySelector('.badge').textContent = inf ? '∞' : n;
       it.querySelector('.hs-card').setAttribute('aria-label', `${this.helpName(k)}: tienes ${inf ? 'todas' : n}`);
       const b = it.querySelector('.hs-buy');
-      b.classList.toggle('nobuy', k !== 'wild' && !buyable(k));
+      b.classList.toggle('nobuy', !sells);
       b.classList.toggle('short', save.coins < p);
       b.innerHTML = `${coin()}${money(p)}${off > 0 ? `<i class="hs-off">−${Math.round(off * 100)}%</i>` : ''}`;
       b.setAttribute('aria-label', `Comprar 1 ${this.helpName(k)} por ${p} monedas`);
@@ -5787,6 +5788,7 @@ export class Game {
   }
   // Comprar con un toque: las monedas salen del monedero a la carta y su número sube. No se usa: tú decides cuándo.
   async buyHelp(k, btn) {
+    if (k !== 'wild' && !buyable(k)) return;
     const p = this.priceOf(k), card = btn.previousElementSibling;
     if (save.coins < p) {
       if (!reduced()) btn.animate([{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '5px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 260 });
